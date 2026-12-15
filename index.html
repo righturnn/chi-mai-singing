@@ -56,6 +56,14 @@
     }
     #loading.done { opacity: 0; pointer-events: none; }
 
+    #tap-play {
+      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 25;
+      display: none; padding: 16px 28px; border: 0; border-radius: 999px;
+      background: #f97316; color: #fff; font-size: 18px; font-weight: 700;
+      box-shadow: 0 6px 24px rgba(0,0,0,.35);
+    }
+    #tap-play.show { display: block; }
+
     /* 影片元素本身不顯示，只拿來當 3D 平面的貼圖 */
     #video-pool { position: fixed; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
   </style>
@@ -64,6 +72,7 @@
 <body>
   <div id="loading">載入中…</div>
   <div id="scan-hint">📷 請將鏡頭對準卡片</div>
+  <button id="tap-play">▶ 點一下播放</button>
 
   <div id="video-pool">
     <video id="v-back"  src="./back.mp4"  muted loop playsinline webkit-playsinline preload="auto" crossorigin="anonymous"></video>
@@ -121,7 +130,8 @@
             keyRGB:  { value: new THREE.Vector3(k[0], k[1], k[2]) },
             keyLow:  { value: d.keyLow },
             keyHigh: { value: d.keyHigh },
-            opacity: { value: d.opacity }
+            opacity: { value: d.opacity },
+            ready:   { value: 0 }          // 影片真的播出畫面前 = 0（完全透明，不會出現黑塊）
           },
           vertexShader: `
             varying vec2 vUv;
@@ -132,9 +142,10 @@
           fragmentShader: `
             uniform sampler2D map;
             uniform vec3 keyRGB;
-            uniform float keyLow, keyHigh, opacity;
+            uniform float keyLow, keyHigh, opacity, ready;
             varying vec2 vUv;
             void main() {
+              if (ready < 0.5) discard;
               vec3 c = texture2D(map, vUv).rgb;
               float keyDiff = keyRGB.g - max(keyRGB.r, keyRGB.b);
               float gDiff = c.g - max(c.r, c.b);
@@ -150,6 +161,12 @@
           depthWrite: false,
           side: THREE.DoubleSide
         });
+
+        // 等影片第一格畫面真的出來，才顯示這一層
+        const v = d.src;
+        const markReady = () => { this.material.uniforms.ready.value = 1; };
+        if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(markReady);
+        v.addEventListener('timeupdate', () => { if (v.currentTime > 0) markReady(); });
 
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(d.width, d.height), this.material);
         mesh.position.y = d.height / 2;   // 以「底邊」為旋轉軸，才能像立體書一樣立起來
@@ -230,13 +247,19 @@
     videos.forEach(v => { v.muted = true; v.load(); });
     stages.forEach(buildStage);
 
+    const tapBtn = document.getElementById('tap-play');
     function playAll() {
       videos.forEach(v => {
         v.currentTime = 0;                      // 三層從頭同步播放
         const p = v.play();
-        if (p && p.catch) p.catch(() => {});    // 被瀏覽器擋住時，等使用者點一下再播
+        // 被手機擋住（例如低耗電模式）→ 顯示「點一下播放」
+        if (p && p.catch) p.catch(() => tapBtn.classList.add('show'));
       });
     }
+    tapBtn.addEventListener('click', () => {
+      videos.forEach(v => { v.muted = true; v.play().catch(() => {}); });
+      tapBtn.classList.remove('show');
+    });
     function pauseAll() { videos.forEach(v => v.pause()); }
 
     let tracking = 0;
@@ -255,6 +278,7 @@
         layers().forEach(l => l.emit('stage-exit', null, false));
         if (tracking === 0) {
           hint.classList.remove('hidden');
+          tapBtn.classList.remove('show');
           pauseAll();
         }
       });
@@ -265,7 +289,29 @@
       if (tracking > 0) videos.forEach(v => { if (v.paused) v.play().catch(() => {}); });
     }, { passive: true });
 
-    scene.addEventListener('arReady', () => loading.classList.add('done'));
+    // ===== 自動檢查：缺檔案或卡住時，直接在畫面上說明原因 =====
+    let arIsReady = false;
+    function showProblem(msg) {
+      loading.classList.remove('done');
+      loading.style.padding = '24px';
+      loading.style.textAlign = 'center';
+      loading.style.lineHeight = '1.7';
+      loading.innerHTML = msg;
+    }
+    ['./targets.mind', './back.mp4', './mid.mp4', './front.mp4'].forEach(async f => {
+      try {
+        const r = await fetch(f, { method: 'HEAD', cache: 'no-store' });
+        if (!r.ok) showProblem(`⚠️ 找不到 <b>${f.slice(2)}</b><br>請確認檔案已上傳到和 index.html 同一層，<br>而且檔名完全一樣（全小寫、沒有空格或「(1)」）。`);
+      } catch (e) {}
+    });
+    window.addEventListener('unhandledrejection', () => {
+      if (!arIsReady) showProblem('⚠️ 辨識檔 targets.mind 無法讀取<br>請重新用 MindAR 編譯器產生，並重新上傳。');
+    });
+    setTimeout(() => {
+      if (!arIsReady) showProblem('⚠️ 載入超過 20 秒<br>請確認 targets.mind 已上傳，<br>或重新整理頁面再試一次。');
+    }, 20000);
+
+    scene.addEventListener('arReady', () => { arIsReady = true; loading.classList.add('done'); });
     scene.addEventListener('arError', () => {
       loading.classList.add('done');
       hint.textContent = '⚠️ 無法開啟相機，請用 Safari / Chrome 開啟並允許相機';
