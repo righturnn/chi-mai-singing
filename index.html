@@ -39,8 +39,13 @@
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
 
   <style>
+    /* 背景一定要透明，相機畫面在最底層，任何底色都會把它蓋住 */
+    html, body { background: transparent !important; }
     html, body { margin: 0; padding: 0; height: 100%; overflow: hidden;
       font-family: system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif; }
+
+    #version { position: fixed; right: 8px; bottom: 6px; z-index: 40; font-size: 11px; color: rgba(255,255,255,.7);
+      text-shadow: 0 0 3px #000; pointer-events: none; }
 
     #scan-hint {
       position: fixed; left: 50%; bottom: 12%; transform: translateX(-50%);
@@ -71,6 +76,7 @@
 
 <body>
   <div id="loading">載入中…</div>
+  <div id="version">v4</div>
   <div id="scan-hint">📷 請將鏡頭對準卡片</div>
   <button id="tap-play">▶ 點一下播放</button>
 
@@ -221,6 +227,7 @@
     mindar-image="imageTargetSrc: ./targets.mind; maxTrack: 1; uiScanning: no; filterMinCF: 0.0001; filterBeta: 0.001"
     color-space="sRGB"
     renderer="colorManagement: true; antialias: true; alpha: true"
+    background="transparent: true"
     vr-mode-ui="enabled: false"
     device-orientation-permission-ui="enabled: false">
 
@@ -248,6 +255,15 @@
     stages.forEach(buildStage);
 
     const tapBtn = document.getElementById('tap-play');
+
+    // iPhone 播放其他影片時，有時會把「相機畫面」一起暫停 → 畫面變黑；這裡把它叫回來
+    function resumeCamera() {
+      document.querySelectorAll('video').forEach(v => {
+        if (v.closest('#video-pool')) return;      // 跳過三支舞台影片，只處理相機畫面
+        if (v.paused) v.play().catch(() => {});
+      });
+    }
+    setInterval(resumeCamera, 1000);
     function playAll() {
       videos.forEach(v => {
         v.currentTime = 0;                      // 三層從頭同步播放
@@ -258,6 +274,7 @@
     }
     tapBtn.addEventListener('click', () => {
       videos.forEach(v => { v.muted = true; v.play().catch(() => {}); });
+      resumeCamera();
       tapBtn.classList.remove('show');
     });
     function pauseAll() { videos.forEach(v => v.pause()); }
