@@ -76,7 +76,7 @@
 
 <body>
   <div id="loading">載入中…</div>
-  <div id="version">v5</div>
+  <div id="version">v6</div>
   <div id="scan-hint">📷 請將鏡頭對準卡片</div>
   <button id="tap-play">▶ 點一下播放</button>
 
@@ -96,9 +96,9 @@
     //    delay：出場延遲（毫秒），做出一層一層出現的效果
     // ============================================================
     const LAYERS = [
-      { id: 'back',  video: '#v-back',  width: 1.05,  height: 0.513, x: 0,    y: 0.335, z: 0.015, enter: 'fade',  delay: 0   },
-      { id: 'mid',   video: '#v-mid',   width: 1.045, height: 0.459, x: 0,    y: 0.20,  z: 0.215, enter: 'popup', delay: 250 },
-      { id: 'front', video: '#v-front', width: 0.634, height: 0.793, x: 0.01, y: 0.05,  z: 0,     enter: 'popup', delay: 500 },
+      { id: 'back',  video: '#v-back',  width: 1.05,  height: 0.513, x: 0,    y: 0.25,  z: 0.015, enter: 'fade',  delay: 0   },
+      { id: 'mid',   video: '#v-mid',   width: 1.045, height: 0.459, x: 0,    y: 0.02,  z: 0.215, enter: 'popup', delay: 250 },
+      { id: 'front', video: '#v-front', width: 0.634, height: 0.793, x: 0.01, y: -0.20, z: 0,     enter: 'popup', delay: 500 },
     ];
     // 綠幕顏色與去背強度
     const KEY = { color: '#12ff08', keyLow: 0.08, keyHigh: 0.92 };
