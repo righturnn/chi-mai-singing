@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<!--
+================================================================
+  立體舞台卡片 AR（對折卡片 → 三層綠幕影片前後堆疊、像立體書一樣立起來）
+================================================================
+
+【repository 裡要放的檔案（全部放同一層）】
+  index.html     ← 本檔案
+  back.mp4       ← 後層：聚光燈（貼在背板前面）
+  mid.mp4        ← 中層：「有時候」文字（浮在背板與人物之間）
+  front.mp4      ← 前層：人物（站在舞台地面上）
+  targets.mind   ← 辨識檔（做法見下方）
+
+【產生 targets.mind（順序很重要！）】
+  1. 打開 MindAR 圖像編譯器：https://hiukim.github.io/mind-ar-js-doc/tools/compile
+  2. 依序上傳兩張圖：先 target-1-floor.png（地面），再 target-2-backboard.png（背板）
+  3. 按 Start → 跑完按 Download → 檔名改成 targets.mind
+  → 手機鏡頭對到「地面」或「背板」任一面都能觸發，舞台會自動對齊到正確位置。
+
+【座標說明（以「舞台地面」為基準，地面寬 = 1）】
+  x：左右（右為正）
+  y：前後（往背板方向為正；地面範圍 -0.345 ～ 0.345，背板立在 y = 0.345）
+  z：高度（離地面多高；背板高度 0.69）
+  要調整某一層的位置或大小，修改下方 LAYERS 設定即可。
+
+【綠幕去背】
+  使用「差值去背」，半透明的光束也會保留。
+  如果邊緣還有綠邊，把 keyLow 調大一點（例如 0.12）；
+  如果主體被去掉太多，把 keyHigh 調大一點（例如 0.97）。
+================================================================
+-->
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+  <title>各位市民朋友大家好</title>
+
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #000;
+      font-family: system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif; }
+
+    #scan-hint {
+      position: fixed; left: 50%; bottom: 12%; transform: translateX(-50%);
+      z-index: 10; padding: 10px 18px; border-radius: 999px; white-space: nowrap;
+      background: rgba(0,0,0,.6); color: #fff; font-size: 15px;
+      pointer-events: none; transition: opacity .3s;
+    }
+    #scan-hint.hidden { opacity: 0; }
+
+    #loading {
+      position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
+      background: #111; color: #fff; font-size: 16px; transition: opacity .4s;
+    }
+    #loading.done { opacity: 0; pointer-events: none; }
+
+    /* 影片元素本身不顯示，只拿來當 3D 平面的貼圖 */
+    #video-pool { position: fixed; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+  </style>
+</head>
+
+<body>
+  <div id="loading">載入中…</div>
+  <div id="scan-hint">📷 請將鏡頭對準卡片</div>
+
+  <div id="video-pool">
+    <video id="v-back"  src="./back.mp4"  muted loop playsinline webkit-playsinline preload="auto" crossorigin="anonymous"></video>
+    <video id="v-mid"   src="./mid.mp4"   muted loop playsinline webkit-playsinline preload="auto" crossorigin="anonymous"></video>
+    <video id="v-front" src="./front.mp4" muted loop playsinline webkit-playsinline preload="auto" crossorigin="anonymous"></video>
+  </div>
+
+  <script>
+    // ============================================================
+    //  LAYERS：三層影片的位置與大小（座標說明見檔案開頭）
+    //    width / height：影片平面的寬高（已依影片比例算好，改 width 時 height 要等比例改）
+    //    x / y：在地面上的左右、前後位置
+    //    z：平面「底邊」離地面的高度
+    //    enter：出場方式  'popup' = 像立體書一樣從地面立起來，'fade' = 淡入
+    //    delay：出場延遲（毫秒），做出一層一層出現的效果
+    // ============================================================
+    const LAYERS = [
+      { id: 'back',  video: '#v-back',  width: 0.88, height: 0.430, x: 0,     y: 0.335, z: 0.04, enter: 'fade',  delay: 0   },
+      { id: 'mid',   video: '#v-mid',   width: 0.85, height: 0.374, x: 0,     y: 0.20,  z: 0.19, enter: 'popup', delay: 250 },
+      { id: 'front', video: '#v-front', width: 0.51, height: 0.637, x: 0.005, y: 0.05,  z: 0,    enter: 'popup', delay: 500 },
+    ];
+    // 綠幕顏色與去背強度
+    const KEY = { color: '#12ff08', keyLow: 0.08, keyHigh: 0.92 };
+  </script>
+
+  <script>
+    // ============================================================
+    //  綠幕去背元件（差值去背：保留半透明光束，並還原原本顏色）
+    // ============================================================
+    AFRAME.registerComponent('chroma-video', {
+      schema: {
+        src:     { type: 'selector' },
+        width:   { default: 1 },
+        height:  { default: 1 },
+        keyColor:{ type: 'string', default: '#12ff08' },
+        keyLow:  { default: 0.08 },
+        keyHigh: { default: 0.92 },
+        opacity: { default: 1 },
+        order:   { default: 0 }
+      },
+      init() {
+        const d = this.data;
+        const tex = new THREE.VideoTexture(d.src);
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = false;
+
+        // 不經過色彩空間轉換，直接用 0~1 的 sRGB 數值，顏色才會和影片一致
+        const hex = d.keyColor.replace('#', '');
+        const k = [0, 2, 4].map(i => parseInt(hex.substr(i, 2), 16) / 255);
+
+        this.material = new THREE.ShaderMaterial({
+          uniforms: {
+            map:     { value: tex },
+            keyRGB:  { value: new THREE.Vector3(k[0], k[1], k[2]) },
+            keyLow:  { value: d.keyLow },
+            keyHigh: { value: d.keyHigh },
+            opacity: { value: d.opacity }
+          },
+          vertexShader: `
+            varying vec2 vUv;
+            void main() {
+              vUv = uv;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }`,
+          fragmentShader: `
+            uniform sampler2D map;
+            uniform vec3 keyRGB;
+            uniform float keyLow, keyHigh, opacity;
+            varying vec2 vUv;
+            void main() {
+              vec3 c = texture2D(map, vUv).rgb;
+              float keyDiff = keyRGB.g - max(keyRGB.r, keyRGB.b);
+              float gDiff = c.g - max(c.r, c.b);
+              float a = 1.0 - clamp((gDiff / keyDiff - keyLow) / (keyHigh - keyLow), 0.0, 1.0);
+              if (a < 0.01) discard;
+              // 從「前景 × a + 綠幕 × (1-a)」反推前景原本的顏色
+              vec3 f = clamp((c - (1.0 - a) * keyRGB) / max(a, 0.001), 0.0, 1.0);
+              // 壓掉殘留的綠色溢色
+              f.g = min(f.g, max(f.r, f.b) + 0.02);
+              gl_FragColor = vec4(f, a * opacity);
+            }`,
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(d.width, d.height), this.material);
+        mesh.position.y = d.height / 2;   // 以「底邊」為旋轉軸，才能像立體書一樣立起來
+        mesh.renderOrder = d.order;       // 後層先畫、前層後畫
+        this.el.setObject3D('mesh', mesh);
+      },
+      update() {
+        if (!this.material) return;
+        this.material.uniforms.opacity.value = this.data.opacity;
+      },
+      remove() {
+        this.el.removeObject3D('mesh');
+        this.material.uniforms.map.value.dispose();
+        this.material.dispose();
+      }
+    });
+
+    // 把三層影片組成一座「舞台」，放進指定的容器
+    function buildStage(container) {
+      LAYERS.forEach((L, i) => {
+        const layer = document.createElement('a-entity');
+        layer.classList.add('layer');
+        layer.setAttribute('position', `${L.x} ${L.y} ${L.z}`);
+        layer.setAttribute('chroma-video',
+          `src: ${L.video}; width: ${L.width}; height: ${L.height}; keyColor: ${KEY.color}; ` +
+          `keyLow: ${KEY.keyLow}; keyHigh: ${KEY.keyHigh}; order: ${i + 1}; opacity: ${L.enter === 'fade' ? 0 : 1}`);
+
+        if (L.enter === 'popup') {
+          // 平躺在地面（rotation 0）→ 立起來面向觀眾（rotation 90）
+          layer.setAttribute('rotation', '0 0 0');
+          layer.setAttribute('animation__enter',
+            `property: rotation; from: 0 0 0; to: 90 0 0; dur: 900; delay: ${L.delay}; easing: easeOutBack; startEvents: stage-enter`);
+          layer.setAttribute('animation__exit',
+            `property: rotation; to: 0 0 0; dur: 1; startEvents: stage-exit`);
+        } else {
+          layer.setAttribute('rotation', '90 0 0');
+          layer.setAttribute('animation__enter',
+            `property: chroma-video.opacity; from: 0; to: 1; dur: 700; delay: ${L.delay}; easing: easeOutQuad; startEvents: stage-enter`);
+          layer.setAttribute('animation__exit',
+            `property: chroma-video.opacity; to: 0; dur: 1; startEvents: stage-exit`);
+        }
+        container.appendChild(layer);
+      });
+    }
+  </script>
+
+  <!--
+    filterMinCF / filterBeta：畫面抖動 vs 跟手度；抖動明顯可把 filterMinCF 調小
+    maxTrack: 1 → 一次只追蹤一面（地面或背板），避免兩個舞台重疊
+  -->
+  <a-scene
+    mindar-image="imageTargetSrc: ./targets.mind; maxTrack: 1; uiScanning: no; filterMinCF: 0.0001; filterBeta: 0.001"
+    color-space="sRGB"
+    renderer="colorManagement: true; antialias: true; alpha: true"
+    vr-mode-ui="enabled: false"
+    device-orientation-permission-ui="enabled: false">
+
+    <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+
+    <!-- 辨識圖 0：舞台地面（舞台直接以地面為基準擺放） -->
+    <a-entity class="ar-target" mindar-image-target="targetIndex: 0">
+      <a-entity class="stage"></a-entity>
+    </a-entity>
+
+    <!-- 辨識圖 1：舞台背板（把「以地面為基準的舞台」轉 -90 度、移到背板下緣，對齊實體卡片） -->
+    <a-entity class="ar-target" mindar-image-target="targetIndex: 1">
+      <a-entity class="stage" rotation="-90 0 0" position="0 -0.345 0.345"></a-entity>
+    </a-entity>
+  </a-scene>
+
+  <script>
+    const scene   = document.querySelector('a-scene');
+    const hint    = document.getElementById('scan-hint');
+    const loading = document.getElementById('loading');
+    const videos  = [...document.querySelectorAll('#video-pool video')];
+    const stages  = [...document.querySelectorAll('.stage')];
+
+    videos.forEach(v => { v.muted = true; v.load(); });
+    stages.forEach(buildStage);
+
+    function playAll() {
+      videos.forEach(v => {
+        v.currentTime = 0;                      // 三層從頭同步播放
+        const p = v.play();
+        if (p && p.catch) p.catch(() => {});    // 被瀏覽器擋住時，等使用者點一下再播
+      });
+    }
+    function pauseAll() { videos.forEach(v => v.pause()); }
+
+    let tracking = 0;
+    document.querySelectorAll('.ar-target').forEach((target, i) => {
+      const layers = () => [...stages[i].querySelectorAll('.layer')];
+
+      target.addEventListener('targetFound', () => {
+        tracking++;
+        hint.classList.add('hidden');
+        layers().forEach(l => l.emit('stage-enter', null, false));
+        playAll();
+      });
+
+      target.addEventListener('targetLost', () => {
+        tracking = Math.max(0, tracking - 1);
+        layers().forEach(l => l.emit('stage-exit', null, false));
+        if (tracking === 0) {
+          hint.classList.remove('hidden');
+          pauseAll();
+        }
+      });
+    });
+
+    // iPhone 有時不讓影片自動播放：使用者點一下畫面就補播
+    document.addEventListener('touchend', () => {
+      if (tracking > 0) videos.forEach(v => { if (v.paused) v.play().catch(() => {}); });
+    }, { passive: true });
+
+    scene.addEventListener('arReady', () => loading.classList.add('done'));
+    scene.addEventListener('arError', () => {
+      loading.classList.add('done');
+      hint.textContent = '⚠️ 無法開啟相機，請用 Safari / Chrome 開啟並允許相機';
+      hint.classList.remove('hidden');
+    });
+    videos.forEach(v => v.addEventListener('error', () => {
+      hint.textContent = `⚠️ 找不到 ${v.getAttribute('src')}，請確認檔案已上傳`;
+      hint.classList.remove('hidden');
+    }));
+  </script>
+</body>
+</html>
