@@ -33,7 +33,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
-  <title>有時候有時候</title>
+  <title>各位市民朋友大家好</title>
 
   <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
@@ -76,7 +76,7 @@
 
 <body>
   <div id="loading">載入中…</div>
-  <div id="version">v4</div>
+  <div id="version">v5</div>
   <div id="scan-hint">📷 請將鏡頭對準卡片</div>
   <button id="tap-play">▶ 點一下播放</button>
 
@@ -96,9 +96,9 @@
     //    delay：出場延遲（毫秒），做出一層一層出現的效果
     // ============================================================
     const LAYERS = [
-      { id: 'back',  video: '#v-back',  width: 0.88, height: 0.430, x: 0,     y: 0.335, z: 0.04, enter: 'fade',  delay: 0   },
-      { id: 'mid',   video: '#v-mid',   width: 0.85, height: 0.374, x: 0,     y: 0.20,  z: 0.19, enter: 'popup', delay: 250 },
-      { id: 'front', video: '#v-front', width: 0.51, height: 0.637, x: 0.005, y: 0.05,  z: 0,    enter: 'popup', delay: 500 },
+      { id: 'back',  video: '#v-back',  width: 1.05,  height: 0.513, x: 0,    y: 0.335, z: 0.015, enter: 'fade',  delay: 0   },
+      { id: 'mid',   video: '#v-mid',   width: 1.045, height: 0.459, x: 0,    y: 0.20,  z: 0.215, enter: 'popup', delay: 250 },
+      { id: 'front', video: '#v-front', width: 0.634, height: 0.793, x: 0.01, y: 0.05,  z: 0,     enter: 'popup', delay: 500 },
     ];
     // 綠幕顏色與去背強度
     const KEY = { color: '#12ff08', keyLow: 0.08, keyHigh: 0.92 };
